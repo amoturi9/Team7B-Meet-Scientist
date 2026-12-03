@@ -28,7 +28,7 @@ xcode-select --install
 In VS Code, choose **Terminal → New Terminal**. From the project folder, run:
 
 ```bash
-brew install libsodium
+brew install libsodium openssl@3
 bash scripts/start.sh
 ```
 
@@ -56,6 +56,12 @@ Expected result: "Success: C++ backend is running!"
 
 HTML and JavaScript changes require a browser refresh.
 C++ changes require stopping, recompiling, and restarting the server.
+
+## Two-step verification
+
+Use a test account. On the login page, enter the account credentials and select **Set up two-step verification**. Add a time-based entry in an authenticator app using the displayed setup key. Enter the app's six-digit code to confirm setup. Future logins for that account require a fresh code after the password. A code accepted during setup cannot be reused to sign in immediately.
+
+For the local demo, the authenticator key is stored in the private SQLite database. Keep that database private. This implementation has no recovery or device-reset flow, so retain access to the authenticator entry for any account you enroll.
 
 ## Signup and login walkthrough
 

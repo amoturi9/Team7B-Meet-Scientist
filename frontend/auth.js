@@ -8,7 +8,7 @@ async function send(path, body) {
   });
   const text = await response.text();
   if (!response.ok) throw new Error(text);
-  return text;
+  return response.status === 202 ? JSON.parse(text) : null;
 }
 if (form) form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -24,10 +24,24 @@ if (form) form.addEventListener('submit', async event => {
   }
   button.disabled = true; message.textContent = 'Please wait…';
   try {
-    await send('/api/' + form.dataset.action, data);
+    const next = await send('/api/' + form.dataset.action, data);
+    if (next && form.dataset.action === 'login') {
+      document.querySelector('#verification').hidden = false;
+      document.querySelector('#setup-instructions').hidden = !next.setupKey;
+      document.querySelector('#setup-key').textContent = next.setupKey || '';
+      const code = document.querySelector('#code');
+      code.required = true;
+      code.focus();
+      button.textContent = 'Verify and sign in';
+      message.textContent = 'Enter the six-digit code from your authenticator app.';
+      return;
+    }
     location.href = form.dataset.action === 'signup' ? '/login.html?created=1' : '/account.html';
   } catch (error) { message.textContent = error.message || 'Could not connect. Check that the server is running.'; }
   finally { button.disabled = false; }
+});
+document.querySelector('#restart-login')?.addEventListener('click', () => {
+  location.replace('/login.html');
 });
 if (location.pathname === '/login.html' && new URLSearchParams(location.search).has('created')) {
   message.className = 'message success';

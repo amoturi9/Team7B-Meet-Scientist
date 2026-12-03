@@ -42,6 +42,14 @@
                     >
                 </div>
 
+                <p><label><input type="checkbox" name="setup" value="yes"> Set up two-step verification</label></p>
+                <div id="verification" hidden>
+                    <p id="setup-instructions" hidden>Add a time-based account in your authenticator app and enter this setup key: <strong id="setup-key"></strong></p>
+                    <label for="code">Authenticator code</label>
+                    <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code"
+                           pattern="[0-9]{6}" maxlength="6">
+                    <button type="button" id="restart-login">Start over</button>
+                </div>
                 <button type="submit">Login</button>
             <p id="message" role="status" aria-live="polite"></p><p>New here? <a href="signup.html">Create an account</a></p></form>
     </div>
