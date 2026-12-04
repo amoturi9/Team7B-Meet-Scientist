@@ -1,5 +1,3 @@
-const STORAGE_KEY = "meetAScientistProfile";
-
 const subjectOptions = [
   "Mathematics",
   "Computer Science",
@@ -30,7 +28,9 @@ const fields = {
   careerField: document.querySelector("#career-field"),
   occupation: document.querySelector("#occupation"),
   studyField: document.querySelector("#study-field"),
-  location: document.querySelector("#location"),
+  credentials: document.querySelector("#credentials"),
+  city: document.querySelector("#city"),
+  state: document.querySelector("#state"),
   bio: bioInput,
 };
 
@@ -103,13 +103,14 @@ function getProfileFromForm() {
     careerField: fields.careerField.value.trim(),
     occupation: fields.occupation.value.trim(),
     studyField: fields.studyField.value.trim(),
-    location: fields.location.value.trim(),
+    credentials: fields.credentials.value.trim(),
+    city: fields.city.value.trim(),
+    state: fields.state.value.trim(),
     bio: fields.bio.value.trim(),
     profilePicture: profilePicture,
     subjects: selectedSubjects(),
     goals: selectedGoals(),
-    connectionMode: selectedConnectionMode(),
-    updatedAt: new Date().toISOString()
+    connectionMode: selectedConnectionMode()
   };
 }
 
@@ -177,7 +178,7 @@ function updatePreview() {
     goalsContainer.appendChild(empty);
   }
 
-  document.querySelector("#preview-location").textContent = profile.location || "Location not added";
+  document.querySelector("#preview-location").textContent = [profile.city, profile.state].filter(Boolean).join(", ") || "Location not added";
   document.querySelector("#preview-mode").textContent = profile.connectionMode;
   bioCount.textContent = String(profile.bio.length);
   savedIndicator.hidden = true;
@@ -189,96 +190,6 @@ function showMessage(text, type) {
   message.textContent = text;
   message.className = `form-message ${type}`;
 }
-
-function loadProfile() {
-  let savedProfile;
-  try {
-    savedProfile = JSON.parse(localStorage.getItem(STORAGE_KEY));
-  } catch (error) {
-    console.warn("Could not read the saved profile.", error);
-    return;
-  }
-  if (!savedProfile || typeof savedProfile !== "object") return;
-
-  fields.fullName.value = savedProfile.fullName || "";
-  fields.email.value = savedProfile.email || "";
-  fields.careerField.value = savedProfile.careerField || "";
-  fields.occupation.value = savedProfile.occupation || "";
-  fields.studyField.value = savedProfile.studyField || "";
-  fields.location.value = savedProfile.location || "";
-  fields.bio.value = savedProfile.bio || "";
-  profilePicture = savedProfile.profilePicture || "";
-
-  const savedSubjects = Array.isArray(savedProfile.subjects) ? savedProfile.subjects : [];
-  subjectsList.querySelectorAll(".subject-option").forEach((item) => {
-    const savedSubject = savedSubjects.find((subject) => subject.name === item.dataset.subject);
-    if (!savedSubject) return;
-    item.querySelector('input[type="checkbox"]').checked = true;
-    item.classList.add("selected");
-    item.querySelector("select").value = savedSubject.level || "Intermediate";
-  });
-
-  const savedGoals = Array.isArray(savedProfile.goals) ? savedProfile.goals : [];
-  form.querySelectorAll('input[name="goals"]').forEach((input) => {
-    input.checked = savedGoals.includes(input.value);
-  });
-
-  const mode = savedProfile.connectionMode || "In person";
-  const modeInput = form.querySelector(`input[name="connectionMode"][value="${CSS.escape(mode)}"]`);
-  if (modeInput) modeInput.checked = true;
-
-  updatePreview();
-  savedIndicator.hidden = false;
-  savedIndicator.textContent = "✓ Your saved profile was loaded from this browser";
-}
-
-form.addEventListener("input", updatePreview);
-form.addEventListener("change", updatePreview);
-
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
-
-  if (!form.reportValidity()) {
-    showMessage("Please fill in the required fields before saving.", "error");
-    return;
-  }
-
-  const profile = getProfileFromForm();
-
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
-    showMessage("Your profile has been saved in this browser.", "success");
-    savedIndicator.hidden = false;
-    savedIndicator.textContent = "✓ Profile saved in this browser";
-  } catch (error) {
-    console.error("Could not save profile.", error);
-    showMessage("The profile could not be saved. Check your browser storage settings.", "error");
-  }
-});
-
-document.querySelector("#reset-button").addEventListener("click", () => {
-  const confirmed = window.confirm("Clear the form? This will also remove the saved profile from this browser.");
-  if (!confirmed) return;
-
-  form.reset();
-  subjectsList.querySelectorAll(".subject-option").forEach((item) => {
-    item.classList.remove("selected");
-    item.querySelector('input[type="checkbox"]').checked = false;
-    item.querySelector("select").value = "Intermediate";
-  });
-  profilePicture = "";
-  profilePictureInput.value = "";
-
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-  } catch (error) {
-    console.warn("Could not remove the saved profile.", error);
-  }
-
-  updatePreview();
-  showMessage("The form has been cleared.", "success");
-});
-
 
 profilePictureInput.addEventListener("change", () => {
   const file = profilePictureInput.files[0];
@@ -312,5 +223,8 @@ profilePictureInput.addEventListener("change", () => {
 });
 
 makeSubjectOptions();
-loadProfile();
 updatePreview();
+connectProfileEditor({ form, fields, subjectsList, savedIndicator, updatePreview,
+  showMessage, getProfileFromForm, role: "scientist",
+  clearPicture: () => { profilePicture = ""; },
+});

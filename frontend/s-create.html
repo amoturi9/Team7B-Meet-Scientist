@@ -6,6 +6,7 @@
   <meta name="description" content="Create your Meet a Scientist scholar profile and connect with STEM-minded people.">
   <title>Create Your Profile | Meet a Scientist</title>
   <link rel="stylesheet" href="s-create.css">
+  <script src="profile-editor.js" defer></script>
   <script src="s-create.js" defer></script>
 </head>
 <body>
@@ -34,7 +35,8 @@
           <span class="required-note">* Required</span>
         </div>
 
-        <p>Have an account? <a href="account.html">My account</a>. To save login details, <a href="signup.html">sign up here</a>. This profile editor is a separate browser-only prototype.</p><form id="profile-form">
+        <p><a href="login.html">Log in</a> or <a href="signup.html">create an account</a> to save your profile. <a href="account.html">My account</a></p>
+        <form id="profile-form">
           <div class="form-grid">
             <div class="field full-width">
               <label for="fullName">Full name <span>*</span></label>
@@ -43,7 +45,7 @@
 
             <div class="field full-width">
               <label for="email">Email <span>*</span></label>
-              <input id="email" name="email" type="text" autocomplete="name" placeholder="e.g. AlexJ541@gmail.com" required maxlength="80">
+              <input id="email" name="email" type="email" autocomplete="email" placeholder="e.g. alex@example.com" required maxlength="254">
             </div>
 
 
@@ -60,13 +62,13 @@
                 </div>
 
             <div class="field">
-              <label for="school">School or university <span>*</span></label>
-              <input id="school" name="school" type="text" placeholder="e.g. North Texas University" required maxlength="120">
+              <label for="school">School or university</label>
+              <input id="school" name="school" type="text" placeholder="e.g. North Texas University" maxlength="120">
             </div>
 
             <div class="field">
-              <label for="academicYear">Academic year <span>*</span></label>
-              <select id="academicYear" name="academicYear" required>
+              <label for="academicYear">Academic year</label>
+              <select id="academicYear" name="academicYear">
                 <option value="">Choose your year</option>
                 <option>High school</option>
                 <option>Freshman</option>
@@ -81,14 +83,18 @@
             </div>
 
             <div class="field">
-              <label for="major">Major or field of study <span>*</span></label>
-              <input id="major" name="major" type="text" placeholder="e.g. Computer Science" required maxlength="100">
+              <label for="major">Major or field of study</label>
+              <input id="major" name="major" type="text" placeholder="e.g. Computer Science" maxlength="100">
             </div>
 
             <div class="field">
-              <label for="location">City or campus area</label>
-              <input id="location" name="location" type="text" placeholder="e.g. Denton, TX" maxlength="100">
-              <small>Keep your exact home address private.</small>
+              <label for="city">City <span>*</span></label>
+              <input id="city" name="city" type="text" autocomplete="address-level2" required maxlength="100">
+            </div>
+
+            <div class="field">
+              <label for="state">State <span>*</span></label>
+              <input id="state" name="state" type="text" autocomplete="address-level1" required maxlength="100">
             </div>
 
             <div class="field full-width">
@@ -128,10 +134,10 @@
 
           <div id="form-message" class="form-message" role="status" aria-live="polite"></div>
           <div class="form-actions">
-            <button class="button button-secondary" type="button" id="reset-button">Clear form</button>
-            <button class="button button-primary" type="submit">Save my profile <span aria-hidden="true">→</span></button>
+            <button class="button button-secondary" type="button" id="reset-button" disabled>Clear form</button>
+            <button class="button button-primary" type="submit" disabled>Save my profile <span aria-hidden="true">→</span></button>
           </div>
-          <p class="privacy-note">Prototype note: this version saves profile information only in this browser. It is not yet visible to other users.</p>
+          <p class="privacy-note">Your saved profile is private. The profile picture is for preview only.</p>
         </form>
       </section>
 

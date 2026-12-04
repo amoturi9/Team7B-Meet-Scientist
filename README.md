@@ -81,9 +81,10 @@ Sessions expire after 24 hours and logout revokes the current session.
 - `scripts/start.sh`: compiles and starts the application with its libraries.
 - `tests/auth_test.py`: checks the account flow using a separate temporary database.
 
-API routes: `POST /api/signup`, `POST /api/login`, `GET /api/me`, and `POST /api/logout`.
+API routes: `POST /api/signup`, `POST /api/login`, `GET /api/me`, `POST /api/logout`,
+and `GET`/`POST /api/profile`.
 POST requests use URL-encoded form data and an `X-Requested-With: MeetScientist` header.
-Responses are plain text except `/api/me` and `/api/health`, which return JSON.
+`GET /api/me`, `GET /api/profile`, and `GET /api/health` return JSON on success.
 Teacher/scientist roles are self-selected labels, not verified professional status.
 
 ## Current scope and deployment limits
@@ -94,17 +95,41 @@ a configured trusted hostname, persistent disk storage and backups, and a review
 rate-limit strategy. The current limit is shared across the local demo: 30 signup/login
 attempts per minute. Account recovery and email verification are not implemented.
 
-The existing scholar profile form still saves in browser localStorage. It is not
-linked to login accounts yet. Shared profiles, search, meeting requests, messaging,
-and reviews remain unimplemented. Logging in does not make that old form private.
+The Basic and Scholar editors load and save the signed-in account's private profile
+through `/api/profile`. Profile text and selections are stored in SQLite. The photo
+picker only updates the preview on the current page. Shared profiles, search, meeting
+requests, messaging, and reviews remain unimplemented.
 
-To run integration tests, stop the development server first, then run:
+## Verify FR2 profile persistence
+
+1. Start the app with `bash scripts/start.sh`. At `http://localhost:8080/signup.html`,
+   create a Teacher account for the Basic editor and a Scientist account for the
+   Scholar editor. Use separate email addresses for the two accounts.
+2. Log in as the Teacher. From **My account**, open **Basic profile**. Fill in the
+   full name, city, state, and contact email, then enter a recognizable biography.
+   Save, look for the confirmation, and reload to verify the form is populated.
+3. Log out and log in as the Scientist in the same browser. Open **Scholar profile**.
+   Enter a different biography, the shared required fields, field of study, and
+   credentials. Save and reload. Confirm you see the Scientist's values.
+4. Log out, restart the server, and log in with each account again. Verify that each
+   editor still shows the correct profile. While signed in, you can also view
+   that account's saved JSON at `http://localhost:8080/api/profile`.
+5. Log out and reload `/api/profile`. Expect HTTP 401. To check the editor's
+   account-switch guard, leave an editor open, switch accounts in another tab, then
+   attempt to save in the original tab. The editor should ask you to reload.
+
+To run the integration tests, first build the server with `bash scripts/start.sh`.
+Once the server starts, stop it with Control+C to free port 8080, then run:
 
 ```bash
 python3 tests/auth_test.py
 ```
 
 Tests start a temporary server on port 8080 and never change your normal database.
+They verify account authentication, upgrade from a biography-only schema, required
+fields for both roles, profile creation and updates, restart and re-login persistence,
+account isolation, and session expiry. The current authentication flow uses a
+password and a session cookie. This checkout has no two-step authentication flow.
 
 ## Third-party dependency
 
@@ -119,4 +144,3 @@ Merged the remote Aidan, Keon, and workspace-setup history. Aidan's updated home
 basic/scholar profile editors, photo upload previews, and login styling are retained.
 The login page now calls the persistent C++ account API. Password fields were removed
 from the browser-only profile editors; use signup.html to create a login account.
-Profile editor data remains browser-local and is not yet tied to authenticated users.
