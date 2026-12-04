@@ -53,7 +53,7 @@ p{
     display: flex;
     flex-direction: column;
     align-items: center;
-    height: 700px;
+    min-height: 700px;
     width: 50%;
     box-sizing: border-box;
     padding: 15px;
@@ -99,10 +99,26 @@ p{
     font-size: 1.3rem;
     font-weight: bold;
     cursor: pointer;
-    width: 100px;
     align-self: center;
 }
 
 #login-form button:hover {
     background: #a1dfa0;
+}
+
+#login-form p {
+    font-size: 1rem;
+    line-height: 1.45;
+    margin: 0;
+}
+
+#login-form #message:empty {
+    display: none;
+}
+
+#login-form #message.error {
+    color: #761b18;
+    background: #fff1ef;
+    border-radius: 6px;
+    padding: 10px 12px;
 }

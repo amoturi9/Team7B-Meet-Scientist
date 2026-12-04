@@ -7,12 +7,16 @@ async function send(path, body) {
     body: new URLSearchParams(body)
   });
   const text = await response.text();
-  if (!response.ok) throw new Error(text);
+  if (!response.ok) {
+    const error = new Error(text);
+    error.status = response.status;
+    throw error;
+  }
   return response.status === 202 ? JSON.parse(text) : null;
 }
 if (form) form.addEventListener('submit', async event => {
   event.preventDefault();
-  const button = form.querySelector('button');
+  const button = form.querySelector('button[type=submit], button:not([type])');
   const data = new FormData(form);
   message.className = 'message';
   if (form.dataset.action === 'signup' && data.get('password') !== data.get('confirm')) {
@@ -37,7 +41,14 @@ if (form) form.addEventListener('submit', async event => {
       return;
     }
     location.href = form.dataset.action === 'signup' ? '/login.html?created=1' : '/account.html';
-  } catch (error) { message.textContent = error.message || 'Could not connect. Check that the server is running.'; }
+  } catch (error) {
+    message.classList.add('error');
+    if (form.dataset.action === 'login' && error.status === 401 && !data.get('code')) {
+      message.textContent = 'Incorrect email or password, or no account exists with that email.';
+    } else {
+      message.textContent = error.message || 'Could not connect. Check that the server is running.';
+    }
+  }
   finally { button.disabled = false; }
 });
 document.querySelector('#restart-login')?.addEventListener('click', () => {
