@@ -1,11 +1,19 @@
+#include <cstddef>
+
+// Each of the 1,300 allowed UTF-16 units can take up to nine URL-encoded bytes.
+constexpr std::size_t profile_payload_limit = 12 * 1024;
+#define CPPHTTPLIB_FORM_URL_ENCODED_PAYLOAD_MAX_LENGTH profile_payload_limit
 #include "httplib.h"
 #include <sodium.h>
 #include <sqlite3.h>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <mutex>
 #include <ctime>
+#include <optional>
 #include <regex>
+#include <set>
 #include <stdexcept>
 #include <sys/stat.h>
 
@@ -47,6 +55,88 @@ std::string token(const httplib::Request& r) {
     }
     return "";
 }
+
+bool valid_profile_text(const std::string& text, size_t limit) {
+    // Count UTF-16 code units, as the editors' textarea maxlength does.
+    size_t length = 0;
+    for (size_t i = 0; i < text.size();) {
+        unsigned char lead = text[i++];
+        if (lead == 0 || (lead >= 0x80 && lead < 0xc2) || lead > 0xf4) return false;
+        size_t followers = lead < 0x80 ? 0 : lead < 0xe0 ? 1 : lead < 0xf0 ? 2 : 3;
+        if (text.size() - i < followers) return false;
+        if (followers) {
+            unsigned char first = text[i];
+            if ((lead == 0xe0 && first < 0xa0) || (lead == 0xed && first >= 0xa0) ||
+                (lead == 0xf0 && first < 0x90) || (lead == 0xf4 && first >= 0x90)) return false;
+        }
+        for (size_t j = 0; j < followers; ++j) {
+            if ((static_cast<unsigned char>(text[i++]) & 0xc0) != 0x80) return false;
+        }
+        length += followers == 3 ? 2 : 1;
+        if (length > limit) return false;
+    }
+    return true;
+}
+
+void migrate_profiles(sqlite3* db) {
+    auto execute = [db](const char* sql) {
+        if (sqlite3_exec(db,sql,nullptr,nullptr,nullptr) != SQLITE_OK) {
+            throw std::runtime_error("Profile migration failed");
+        }
+    };
+    execute("BEGIN IMMEDIATE");
+    try {
+        const std::map<std::string,const char*> columns = {
+            {"city","ALTER TABLE profiles ADD COLUMN city TEXT"},
+            {"state","ALTER TABLE profiles ADD COLUMN state TEXT"},
+            {"field_of_study","ALTER TABLE profiles ADD COLUMN field_of_study TEXT"},
+            {"credentials","ALTER TABLE profiles ADD COLUMN credentials TEXT"}
+        };
+        std::set<std::string> existing;
+        {
+            Query info(db,"PRAGMA table_info(profiles)");
+            int result;
+            while ((result = info.step()) == SQLITE_ROW) existing.insert(info.text(1));
+            if (result != SQLITE_DONE) throw std::runtime_error("Profile schema lookup failed");
+        }
+        for (const auto& [name,sql] : columns) {
+            if (!existing.count(name)) execute(sql);
+        }
+        execute("COMMIT");
+    } catch (...) {
+        sqlite3_exec(db,"ROLLBACK",nullptr,nullptr,nullptr);
+        throw;
+    }
+}
+
+// Parse only the body. httplib merges URL parameters with form fields and deduplicates identical pairs.
+std::map<std::string,std::string> profile_fields(const httplib::Request& req) {
+    auto content_type = req.get_header_value("Content-Type");
+    if (trim(content_type.substr(0,content_type.find(';'))) != "application/x-www-form-urlencoded") return {};
+
+    std::map<std::string,std::string> fields;
+    size_t start = 0;
+    while (start <= req.body.size()) {
+        auto end = req.body.find('&',start);
+        auto field = req.body.substr(start,end == std::string::npos ? end : end-start);
+        auto separator = field.find('=');
+        if (separator == std::string::npos) return {};
+        auto key = httplib::decode_query_component(field.substr(0,separator));
+        if (key != "bio" && key != "city" && key != "state" && key != "fieldOfStudy" && key != "credentials") return {};
+        if (!fields.emplace(key,httplib::decode_query_component(field.substr(separator+1))).second) return {};
+        if (end == std::string::npos) break;
+        start = end+1;
+    }
+    return fields;
+}
+
+struct ProfileAccount {
+    sqlite3_int64 id;
+    std::string name;
+    std::string email;
+    bool academic;
+};
+
 int main() {
     umask(0077);
     if(sodium_init()<0) return 1;
@@ -56,11 +146,22 @@ int main() {
     sqlite3_busy_timeout(db,5000);
     const char* schema="PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;"
         "CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT NOT NULL,email TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN ('teacher','scientist')));"
-        "CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);";
+        "CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id),expires INTEGER NOT NULL);"
+        "CREATE TABLE IF NOT EXISTS profiles("
+        "user_id INTEGER PRIMARY KEY REFERENCES users(id),"
+        "bio TEXT NOT NULL DEFAULT ''"
+        ");";
     if(sqlite3_exec(db,schema,nullptr,nullptr,nullptr)!=SQLITE_OK) {std::cerr<<"Cannot initialize database\n"; return 1;}
+    try {
+        migrate_profiles(db);
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        sqlite3_close(db);
+        return 1;
+    }
     std::mutex mutex;
     httplib::Server server;
-    server.set_payload_max_length(8192);
+    server.set_payload_max_length(profile_payload_limit);
     server.set_exception_handler([](const auto&,auto& res,std::exception_ptr){res.status=500;res.set_content("Something went wrong. Please try again.","text/plain");});
     server.set_pre_routing_handler([](const auto& req,auto& res){
         res.set_header("X-Content-Type-Options","nosniff");
@@ -71,6 +172,13 @@ int main() {
         if(host!="localhost:8080" && host!="127.0.0.1:8080") {res.status=403;return httplib::Server::HandlerResponse::Handled;}
         if(req.method=="POST" && req.get_header_value("X-Requested-With")!="MeetScientist") {
             res.status=403;res.set_content("Please use the website form.","text/plain"); return httplib::Server::HandlerResponse::Handled;
+        }
+        return httplib::Server::HandlerResponse::Unhandled;
+    });
+    server.set_pre_request_handler([](const auto& req,auto& res){
+        if (req.matched_route != "/api/profile" && req.body.size() > 8192) {
+            res.status = 413;
+            return httplib::Server::HandlerResponse::Handled;
         }
         return httplib::Server::HandlerResponse::Unhandled;
     });
@@ -121,6 +229,97 @@ int main() {
         q.bind(1,digest(token(req)));sqlite3_bind_int64(q.p,2,time(nullptr));
         if(q.step()!=SQLITE_ROW){reply(res,401,"Please log in.");return;}
         res.set_content("{\"name\":"+json(q.text(0))+",\"email\":"+json(q.text(1))+",\"role\":"+json(q.text(2))+"}","application/json");
+    });
+    auto profile_account = [&](const auto& req) -> std::optional<ProfileAccount> {
+        Query q(db,"SELECT u.id,u.name,u.email,u.role FROM users u "
+                   "JOIN sessions s ON s.user_id=u.id WHERE s.token_hash=? AND s.expires>?");
+        q.bind(1,digest(token(req)));
+        sqlite3_bind_int64(q.p,2,time(nullptr));
+        int result = q.step();
+        if (result == SQLITE_DONE) return std::nullopt;
+        if (result != SQLITE_ROW) throw std::runtime_error("Session lookup failed");
+        return ProfileAccount{sqlite3_column_int64(q.p,0),q.text(1),q.text(2),q.text(3) == "scientist"};
+    };
+    auto send_profile = [&](auto& res,const ProfileAccount& account){
+        Query q(db,"SELECT bio,city,state,field_of_study,credentials FROM profiles WHERE user_id=?");
+        sqlite3_bind_int64(q.p,1,account.id);
+        int result = q.step();
+        if (result != SQLITE_ROW && result != SQLITE_DONE) throw std::runtime_error("Profile lookup failed");
+        auto field = [&](int column) {return json(result == SQLITE_ROW ? q.text(column) : "");};
+        std::string body = "{\"accountId\":"+json(std::to_string(account.id))
+            +",\"bio\":"+field(0)+",\"name\":"+json(account.name)+",\"email\":"+json(account.email)
+            +",\"profileType\":"+json(account.academic ? "academic" : "basic")
+            +",\"city\":"+field(1)+",\"state\":"+field(2);
+        if (account.academic) body += ",\"fieldOfStudy\":"+field(3)+",\"credentials\":"+field(4);
+        res.set_content(body+"}","application/json");
+    };
+    server.Get("/api/profile",[&](const auto& req,auto& res){
+        std::lock_guard<std::mutex> lock(mutex);
+        auto account = profile_account(req);
+        if (!account) {reply(res,401,"Please log in.");return;}
+        send_profile(res,*account);
+    });
+    server.Post("/api/profile",[&](const auto& req,auto& res){
+        std::lock_guard<std::mutex> lock(mutex);
+        auto account = profile_account(req);
+        if (!account) {reply(res,401,"Please log in.");return;}
+        // The header is a precondition. The authenticated session still supplies the row owner.
+        if (req.get_header_value_count("X-Profile-Account") != 1) {
+            reply(res,400,"Send the account ID from the loaded profile.");return;
+        }
+        if (req.get_header_value("X-Profile-Account") != std::to_string(account->id)) {
+            reply(res,409,"The signed-in account changed. Reload the editor before saving.");return;
+        }
+        auto fields = profile_fields(req);
+        if (fields.empty()) {reply(res,400,"Send valid profile fields.");return;}
+
+        auto bio = fields.find("bio");
+        if (bio != fields.end() && !valid_profile_text(bio->second,500)) {
+            reply(res,400,"Enter a valid biography of up to 500 characters.");return;
+        }
+        if (fields.size() == 1 && bio != fields.end()) {
+            Query q(db,"INSERT INTO profiles(user_id,bio) VALUES(?,?) "
+                       "ON CONFLICT(user_id) DO UPDATE SET bio=excluded.bio");
+            sqlite3_bind_int64(q.p,1,account->id);
+            q.bind(2,bio->second);
+            if (q.step() != SQLITE_DONE) throw std::runtime_error("Biography save failed");
+            res.set_content("{\"bio\":"+json(bio->second)+"}","application/json");
+            return;
+        }
+
+        bool has_academic_fields = fields.count("fieldOfStudy") || fields.count("credentials");
+        auto city = trim(fields["city"]), state = trim(fields["state"]);
+        auto field_of_study = trim(fields["fieldOfStudy"]), credentials = trim(fields["credentials"]);
+        auto valid_required = [](const std::string& value,size_t limit) {
+            return !value.empty() && valid_profile_text(value,limit);
+        };
+        if (!valid_required(city,100) || !valid_required(state,100)) {
+            reply(res,400,"Enter a city and state of up to 100 characters each.");return;
+        }
+        if (account->academic && (!valid_required(field_of_study,100) || !valid_required(credentials,500))) {
+            reply(res,400,"Enter a field of study of up to 100 characters and credentials of up to 500 characters.");return;
+        }
+        if (!account->academic && has_academic_fields) {
+            reply(res,400,"Academic fields require an Academic account.");return;
+        }
+
+        Query q(db,"INSERT INTO profiles(user_id,bio,city,state,field_of_study,credentials) "
+                   "VALUES(?,COALESCE(?,''),?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET "
+                   "bio=COALESCE(?,profiles.bio),city=excluded.city,state=excluded.state,"
+                   "field_of_study=excluded.field_of_study,credentials=excluded.credentials");
+        sqlite3_bind_int64(q.p,1,account->id);
+        if (bio != fields.end()) {
+            q.bind(2,bio->second);
+            q.bind(7,bio->second);
+        }
+        q.bind(3,city);
+        q.bind(4,state);
+        if (account->academic) {
+            q.bind(5,field_of_study);
+            q.bind(6,credentials);
+        }
+        if (q.step() != SQLITE_DONE) throw std::runtime_error("Profile save failed");
+        send_profile(res,*account);
     });
     server.Post("/api/logout",[&](const auto& req,auto& res){
         std::lock_guard<std::mutex> lock(mutex);Query q(db,"DELETE FROM sessions WHERE token_hash=?");q.bind(1,digest(token(req)));if(q.step()!=SQLITE_DONE)throw std::runtime_error("Logout failed");

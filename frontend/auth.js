@@ -41,6 +41,9 @@ if (location.pathname === '/account.html') {
       if (!response.ok) throw new Error('Could not load your account. Try refreshing.');
       const user = await response.json();
       for (const field of ['name', 'email', 'role']) document.querySelector('#' + field).textContent = user[field];
+      const profileLink = document.querySelector('#profile-link');
+      profileLink.href = user.role === 'scientist' ? '/account2.html' : '/s-create.html';
+      profileLink.textContent = user.role === 'scientist' ? 'Edit Academic profile' : 'Edit Basic profile';
       document.querySelector('#details').hidden = false;
       message.textContent = '';
     } catch(error) { message.textContent = error.message; }
